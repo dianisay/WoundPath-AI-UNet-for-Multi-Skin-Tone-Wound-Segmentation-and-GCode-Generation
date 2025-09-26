@@ -1,0 +1,103 @@
+%% 1. Configuración de Rutas de Datos
+clear all
+close all
+clc
+
+dataDir = 'C:\Users\diani\OneDrive\Documentos\DCC\wound-segmentation-master\wound-segmentation-master\data';
+
+imagePaths_FUSC = {
+    fullfile(dataDir, 'Foot Ulcer Segmentation Challenge', 'train', 'images'),
+    fullfile(dataDir, 'Foot Ulcer Segmentation Challenge', 'validation', 'images')
+};
+labelPaths_FUSC = {
+    fullfile(dataDir, 'Foot Ulcer Segmentation Challenge', 'train', 'labels'),
+    fullfile(dataDir, 'Foot Ulcer Segmentation Challenge', 'validation', 'labels')
+};
+
+allImagePaths = [imagePaths_FUSC];
+allLabelPaths = [labelPaths_FUSC];
+
+disp("Rutas de datos configuradas correctamente.");
+
+%% 2. Preparación y Preprocesamiento de Datos
+disp("Preparando datos...");
+
+classNames = ["wound", "background"];
+pixelLabelID = [255; 0];
+inputSize = [256 256];
+
+allImagePaths = {
+    fullfile(dataDir, 'Foot Ulcer Segmentation Challenge', 'train', 'images');
+    fullfile(dataDir, 'Foot Ulcer Segmentation Challenge', 'validation', 'images')
+};
+
+allLabelPaths = {
+    fullfile(dataDir, 'Foot Ulcer Segmentation Challenge', 'train', 'labels');
+    fullfile(dataDir, 'Foot Ulcer Segmentation Challenge', 'validation', 'labels')
+};
+
+imds = imageDatastore(allImagePaths, 'FileExtensions', {'.jpg', '.png'});
+pxds = pixelLabelDatastore(allLabelPaths, classNames, pixelLabelID, 'FileExtensions', {'.png'});
+
+ds = combine(imds, pxds);
+ds = transform(ds, @(data) preprocessData(data, inputSize));
+
+disp("Datos preparados para el entrenamiento.");
+
+%% Función de Preprocesamiento
+function dataOut = preprocessData(data, targetSize)
+    img = imresize(data{1}, targetSize);
+    labels = imresize(data{2}, targetSize, 'nearest');
+    dataOut = {img, labels};
+end
+
+%% 3. Construcción del Modelo U-Net
+disp("Construyendo el modelo U-Net...");
+
+numClasses = 2;
+inputSize3D = [256 256 3];
+
+lgraph = unet(inputSize3D, numClasses);
+
+disp("Modelo U-Net construido exitosamente.");
+
+%% 4. Entrenamiento del Modelo
+disp("Dice personalizada...");
+
+diceLoss = @(Y, T) 1 - mean(dice(Y, T));
+
+function score = dice(Y, T)
+    smooth = 1e-5;
+    Y = double(Y);
+    T = double(T);
+    intersection = 2 * sum(Y .* T, 'all');
+    union = sum(Y, 'all') + sum(T, 'all');
+    score = (intersection + smooth) / (union + smooth);
+end
+
+disp("Iniciando el entrenamiento del modelo...");
+
+options = trainingOptions('adam', ...
+    'MaxEpochs', 50, ...
+    'InitialLearnRate', 1e-3, ...
+    'Verbose', false, ...
+    'Plots', 'training-progress');
+
+net = trainnet(ds, lgraph, 'crossentropy', options);
+
+disp("Modelo entrenado exitosamente.");
+
+%% 5. Evaluación y Predicción del Modelo
+disp("Evaluando el modelo...");
+
+newImagePath = 'C:\Users\diani\OneDrive\Documentos\DCC\wound-segmentation-master\wound-segmentation-master\data\test_images\test_image_01.jpg';
+newImage = imread(newImagePath);
+newImage = imresize(newImage, inputSize);
+
+C = semanticseg(newImage, net);
+B = labeloverlay(newImage, C, 'Colormap', 'jet', 'Transparency', 0.5);
+
+imshow(B);
+title('Segmentación de Herida');
+
+disp("Proceso de segmentación completado.");
